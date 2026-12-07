@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, test, build and package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6 # the version from packageManager
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @nico.lindenlauf/tare exec playwright install --with-deps chromium
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm --filter playground build
+      # Packs as it would publish, then installs and checks the tarball in a throwaway consumer.
+      - run: pnpm check:package
+
+  react-18:
+    name: Hooks on React 18
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Swap in React 18
+        run: >-
+          pnpm --filter @nico.lindenlauf/tare add -D
+          react@18 react-dom@18 @types/react@18 @types/react-dom@18
+      - run: pnpm --filter @nico.lindenlauf/tare exec playwright install --with-deps chromium
+      - run: pnpm --filter @nico.lindenlauf/tare exec vitest run --project react

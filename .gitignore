@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.vitest-attachments/
+__screenshots__/
+.vitest/
+
+# Copied in by prepack, for the package
+packages/tare/README.md
+packages/tare/LICENSE

@@ -1,0 +1,5 @@
+packages:
+  - packages/*
+  - apps/*
+# Only install releases that are at least 2 weeks old.
+minimumReleaseAge: 20160

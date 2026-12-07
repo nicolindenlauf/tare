@@ -1,0 +1,74 @@
+{
+  "name": "@nico.lindenlauf/tare",
+  "version": "0.1.0",
+  "description": "Settings kept as their deviation from a default, in memory and localStorage, by key or scope, with write modes, scoped undo and tab sync.",
+  "keywords": [
+    "defaults",
+    "localStorage",
+    "persist",
+    "preferences",
+    "react",
+    "settings",
+    "undo"
+  ],
+  "homepage": "https://github.com/nicolindenlauf/tare#readme",
+  "bugs": "https://github.com/nicolindenlauf/tare/issues",
+  "license": "MIT",
+  "author": "Nico Lindenlauf",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nicolindenlauf/tare.git",
+    "directory": "packages/tare"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./react": "./src/react.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./react": {
+        "types": "./dist/react.d.ts",
+        "default": "./dist/react.js"
+      }
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && node ../../scripts/dts-extensions.mjs dist",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "pnpm run build && cp ../../README.md ../../LICENSE .",
+    "postpack": "rm README.md LICENSE",
+    "prepublishOnly": "node ../../scripts/pnpm-only.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@vitest/browser-playwright": "^5.1.1",
+    "playwright": "1.65.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.1",
+    "vitest-browser-react": "^2.3.0"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  }
+}
