@@ -1,7 +1,19 @@
 import { useEffect, useState } from "react";
 import { tare, type Change } from "@nico.lindenlauf/tare";
+import { useCanRedo, useCanUndo } from "@nico.lindenlauf/tare/react";
 
 const SCOPES = ["", "theme", "weapons", "weapons/market", "weapons/viewer"];
+
+const UndoRedo = ({ path }: { path: string }) => (
+  <>
+    <button disabled={!useCanUndo(path)} onClick={() => tare.undo(path)}>
+      Undo
+    </button>
+    <button disabled={!useCanRedo(path)} onClick={() => tare.redo(path)}>
+      Redo
+    </button>
+  </>
+);
 
 /** Re-renders on every change inside the path, and gives the last few. */
 const useChanges = (path: string) => {
@@ -38,12 +50,7 @@ export const Scopes = () => {
                 <code>{path === "" ? '"" (everything)' : path}</code>
               </td>
               <td className="row">
-                <button disabled={!tare.canUndo(path)} onClick={() => tare.undo(path)}>
-                  Undo
-                </button>
-                <button disabled={!tare.canRedo(path)} onClick={() => tare.redo(path)}>
-                  Redo
-                </button>
+                <UndoRedo path={path} />
                 <button onClick={() => tare.reset(path)}>Reset</button>
                 <button onClick={() => setText(JSON.stringify(tare.export(path), null, 2))}>
                   Export

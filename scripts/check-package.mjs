@@ -82,7 +82,7 @@ createTare().start({});
     ],
     consumer,
   ).trim();
-  if (loaded !== "createTare,setting,tare createHooks,useRead,useReadMode")
+  if (loaded !== "createTare,setting,tare createHooks,useCanRedo,useCanUndo,useRead,useReadMode")
     fail(`the exports load as ${loaded}`);
 
   const tsc = join(root, "node_modules/.bin/tsc");

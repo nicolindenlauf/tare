@@ -101,8 +101,10 @@ at throws.
 | `batch(fn)`                                      | Everything inside is one undo step; what waits in a mode is committed as it ends.                                                                |
 | `undo(path)`, `redo(path)`, `canUndo`, `canRedo` | The last change inside the path. Of a bulk change (batch, import, scope reset) only its part there; the rest can still be undone elsewhere.      |
 | `subscribe(path, listener)`                      | Hears every value or mode change inside the path (see below). Returns the unsubscribe.                                                           |
+| `subscribeUndo(path, listener)`                  | Hears when what `undo` or `redo` would do inside the path changes, even where no value did. Returns the unsubscribe.                             |
 | `stop()`                                         | Commits what waits and lets go of storage, other tabs and the page; `start` may follow.                                                          |
 | `useRead(path)`, `useReadMode(path)`             | From `tare/react`: `read` and `readMode` that render again on change. `createHooks(registry)` makes them for a registry of `createTare()`.       |
+| `useCanUndo(path)`, `useCanRedo(path)`           | The same for `canUndo` and `canRedo`.                                                                                                            |
 
 ## Changes
 

@@ -151,6 +151,9 @@ export interface Tare {
   /** Hears every change of a value or mode inside the target: how it is, how it was, and why. */
   subscribe<T>(setting: Setting<T>, listener: (change: Change<T>) => void): () => void;
   subscribe(path: string, listener: (change: Change) => void): () => void;
+  /** Hears when what `undo` or `redo` would do inside the target changes, even where no value did:
+   * for showing `canUndo` and `canRedo`. */
+  subscribeUndo(target: Target, listener: () => void): () => void;
 }
 
 interface Step {
@@ -159,6 +162,12 @@ interface Step {
   readonly after: Kept;
   /** Which undo took it back, for redo. */
   readonly undone?: number;
+}
+
+/** A listener, and the path it hears. */
+interface Watcher<Heard extends unknown[]> {
+  readonly path: string;
+  readonly listener: (...heard: Heard) => void;
 }
 
 interface Entry {
@@ -249,10 +258,8 @@ export const createTare = (): Tare => {
   const entries = new Map<string, Entry>();
   /** The keys in each scope that holds any, in the order they were declared. */
   const scopes = new Map<string, string[]>();
-  const listeners = new Set<{
-    readonly path: string;
-    readonly listener: (change: Change) => void;
-  }>();
+  const listeners = new Set<Watcher<[Change]>>();
+  const undoListeners = new Set<Watcher<[]>>();
   /** What each scope's last read gave, and whether anything in it changed since. */
   type ScopeRead = { stale: boolean; values: Readonly<Record<string, unknown>> };
   const scopeReads = { value: new Map<string, ScopeRead>(), mode: new Map<string, ScopeRead>() };
@@ -310,20 +317,41 @@ export const createTare = (): Tare => {
     mode: modeOf(entry),
   });
 
-  /** Tells the listeners, where the value or the mode changed. A listener that throws keeps
-   * neither the others nor the rest of a bulk change from happening; its error is reported. */
-  const emit = (entry: Entry, previous: Change["previous"], cause: Cause) => {
-    const { value, mode } = stateOf(entry);
-    if (value === previous.value && mode === previous.mode) return;
-    const change: Change = { key: entry.key, value, mode, previous, kept: entry.kept, cause };
-    for (const { path, listener } of [...listeners]) {
-      if (!inPath(entry.key, path)) continue;
+  const watch = <Heard extends unknown[]>(
+    watchers: Set<Watcher<Heard>>,
+    target: Target,
+    listener: (...heard: Heard) => void,
+  ) => {
+    const watcher = { path: pathOf(target), listener };
+    keysIn(watcher.path); // throws where nothing is declared
+    watchers.add(watcher);
+    return () => {
+      watchers.delete(watcher);
+    };
+  };
+
+  /** Tells the listeners whose path holds the entry. One that throws keeps neither the others nor
+   * the rest of a bulk change from happening; its error is reported. */
+  const tell = <Heard extends unknown[]>(
+    watchers: ReadonlySet<Watcher<Heard>>,
+    { key }: Entry,
+    ...heard: Heard
+  ) => {
+    for (const { path, listener } of [...watchers]) {
+      if (!inPath(key, path)) continue;
       try {
-        listener(change);
+        listener(...heard);
       } catch (error) {
         report(error);
       }
     }
+  };
+
+  /** Tells of a change, where the value or the mode did change. */
+  const emit = (entry: Entry, previous: Change["previous"], cause: Cause) => {
+    const { value, mode } = stateOf(entry);
+    if (value === previous.value && mode === previous.mode) return;
+    tell(listeners, entry, { key: entry.key, value, mode, previous, kept: entry.kept, cause });
   };
 
   const persist = (entry: Entry) => {
@@ -412,6 +440,7 @@ export const createTare = (): Tare => {
     if (equal(kept, entry.kept)) return;
     if (undoable) record(entry, entry.kept, kept);
     apply(entry, kept, cause);
+    if (undoable) tell(undoListeners, entry);
   };
 
   /** A change made at once (a reset, an import, a mode switch), as part of the current step. */
@@ -420,6 +449,7 @@ export const createTare = (): Tare => {
     if (equal(kept, entry.kept)) return;
     record(entry, entry.kept, kept);
     apply(entry, kept, cause);
+    tell(undoListeners, entry);
   };
 
   const batch = <R>(fn: () => R): R => {
@@ -707,6 +737,7 @@ export const createTare = (): Tare => {
         entry.past.pop();
         entry.future.push({ ...last, undone });
         apply(entry, last.before, "undo");
+        tell(undoListeners, entry);
       }
       return true;
     },
@@ -722,6 +753,7 @@ export const createTare = (): Tare => {
         entry.future.pop();
         entry.past.push({ step: last.step, before: last.before, after: last.after });
         apply(entry, last.after, "redo");
+        tell(undoListeners, entry);
       }
       return true;
     },
@@ -729,14 +761,9 @@ export const createTare = (): Tare => {
       keysIn(pathOf(target)).some((key) => entries.get(key)!.past.length > 0),
     canRedo: (target = "") =>
       keysIn(pathOf(target)).some((key) => entries.get(key)!.future.length > 0),
-    subscribe: ((target: Target, listener: (change: Change) => void) => {
-      const watcher = { path: pathOf(target), listener };
-      keysIn(watcher.path);
-      listeners.add(watcher);
-      return () => {
-        listeners.delete(watcher);
-      };
-    }) as Tare["subscribe"],
+    subscribe: ((target: Target, listener: (change: Change) => void) =>
+      watch(listeners, target, listener)) as Tare["subscribe"],
+    subscribeUndo: (target, listener) => watch(undoListeners, target, listener),
   };
 };
 

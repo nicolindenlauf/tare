@@ -564,6 +564,49 @@ describe("undo and redo", () => {
   });
 });
 
+describe("subscribeUndo", () => {
+  it("hears what can be undone or redone change inside its path, until unsubscribed", () => {
+    const { tare, theme, sort, search, zoom, storage } = setup();
+    tare.start({ namespace: "app", storage });
+    const heard: boolean[][] = [];
+    const stop = tare.subscribeUndo("weapons", () =>
+      heard.push([tare.canUndo("weapons"), tare.canRedo("weapons")]),
+    );
+    const last = () => heard.splice(0).at(-1);
+    tare.write(theme, "light"); // outside it
+    tare.drive(zoom, 2); // no undo step
+    tare.write(search, "axe"); // still waiting
+    expect(last()).toBeUndefined();
+    vi.advanceTimersByTime(300);
+    expect(last()).toEqual([true, false]);
+    tare.undo("weapons");
+    expect(last()).toEqual([false, true]);
+    tare.redo("weapons");
+    expect(last()).toEqual([true, false]);
+    tare.reset("weapons");
+    expect(last()).toEqual([true, false]);
+    stop();
+    tare.write(sort, (current) => ({ ...current, desc: true }));
+    expect(last()).toBeUndefined();
+    expect(() => tare.subscribeUndo("nope", () => {})).toThrow(/nothing is declared/);
+  });
+
+  it("hears an undo that finds the value back already, by another tab", () => {
+    const { tare, theme, storage, otherTab } = setup();
+    tare.start({ namespace: "app", storage });
+    tare.write(theme, "light");
+    otherTab("theme");
+    const changed = vi.fn();
+    const undoChanged = vi.fn();
+    tare.subscribe(theme, changed);
+    tare.subscribeUndo(theme, undoChanged);
+    expect(tare.undo(theme)).toBe(true);
+    expect(tare.canUndo(theme)).toBe(false);
+    expect(changed).not.toHaveBeenCalled();
+    expect(undoChanged).toHaveBeenCalledOnce();
+  });
+});
+
 describe("subscribe", () => {
   it("hears value and mode changes inside its path, until unsubscribed", () => {
     const { tare, theme, sort } = setup();
