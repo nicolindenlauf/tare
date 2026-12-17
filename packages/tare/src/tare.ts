@@ -199,6 +199,12 @@ const report = (error: unknown) => {
 const inPath = (key: string, path: string): boolean =>
   path === "" || key === path || key.startsWith(`${path}/`);
 
+/** The scopes holding `key`, outermost first. */
+const scopesOf = (key: string): string[] => {
+  const parts = key.split("/");
+  return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("/"));
+};
+
 const pathOf = (target: Target): string => (typeof target === "string" ? target : target.key);
 
 const withField = (kept: Kept, field: keyof Kept, value: unknown): Kept => {
@@ -239,6 +245,8 @@ const browserStorage = (): SyncStorage | undefined => {
 
 export const createTare = (): Tare => {
   const entries = new Map<string, Entry>();
+  /** The keys in each scope that holds any, in the order they were declared. */
+  const scopes = new Map<string, string[]>();
   const listeners = new Set<{
     readonly path: string;
     readonly listener: (change: Change) => void;
@@ -279,9 +287,10 @@ export const createTare = (): Tare => {
     ) as Required<ModeOptions>;
 
   const keysIn = (path: string): string[] => {
-    const keys = [...entries.keys()].filter((key) => inPath(key, path));
-    if (keys.length === 0 && path !== "") throw new Error(`tare: nothing is declared at "${path}"`);
-    return keys;
+    if (path === "") return [...entries.keys()];
+    const keys = entries.has(path) ? [path] : scopes.get(path);
+    if (keys === undefined) throw new Error(`tare: nothing is declared at "${path}"`);
+    return [...keys];
   };
   const entryOf = (target: Target): Entry => {
     const entry = entries.get(pathOf(target));
@@ -472,11 +481,10 @@ export const createTare = (): Tare => {
       emit(existing, previous, "declare");
       return declared;
     }
-    for (const other of entries.keys())
-      if (inPath(other, key) || inPath(key, other))
-        throw new Error(
-          `tare: "${key}" and "${other}" can't both be keys: one would hold the other`,
-        );
+    const around = scopesOf(key);
+    const other = scopes.get(key)?.[0] ?? around.find((scope) => entries.has(scope));
+    if (other !== undefined)
+      throw new Error(`tare: "${key}" and "${other}" can't both be keys: one would hold the other`);
     const entry: Entry = {
       key,
       setting: declared,
@@ -494,6 +502,11 @@ export const createTare = (): Tare => {
     };
     entry.runner = run(entry);
     entries.set(key, entry);
+    for (const scope of around) {
+      const keys = scopes.get(scope);
+      if (keys) keys.push(key);
+      else scopes.set(scope, [key]);
+    }
     if (started) {
       if (pruned.has(key))
         devWarn(`"${key}" was declared after start, when prune had deleted what was kept for it`);
