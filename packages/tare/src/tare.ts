@@ -163,6 +163,8 @@ interface Step {
 
 interface Entry {
   readonly key: string;
+  /** The scopes holding it. */
+  readonly within: readonly string[];
   setting: Setting<unknown>;
   options: SettingOptions<unknown>;
   kept: Kept;
@@ -199,10 +201,10 @@ const report = (error: unknown) => {
 const inPath = (key: string, path: string): boolean =>
   path === "" || key === path || key.startsWith(`${path}/`);
 
-/** The scopes holding `key`, outermost first. */
+/** The scopes holding `key`, outermost first ("" holds everything). */
 const scopesOf = (key: string): string[] => {
   const parts = key.split("/");
-  return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("/"));
+  return parts.map((_, i) => parts.slice(0, i).join("/"));
 };
 
 const pathOf = (target: Target): string => (typeof target === "string" ? target : target.key);
@@ -251,7 +253,9 @@ export const createTare = (): Tare => {
     readonly path: string;
     readonly listener: (change: Change) => void;
   }>();
-  const scopeReads = new Map<string, Readonly<Record<string, unknown>>>();
+  /** What each scope's last read gave, and whether anything in it changed since. */
+  type ScopeRead = { stale: boolean; values: Readonly<Record<string, unknown>> };
+  const scopeReads = { value: new Map<string, ScopeRead>(), mode: new Map<string, ScopeRead>() };
   let config: Config = { storage: null };
   let storage: SyncStorage | undefined;
   /** Before every key in storage: "tare:<namespace>:". */
@@ -287,9 +291,8 @@ export const createTare = (): Tare => {
     ) as Required<ModeOptions>;
 
   const keysIn = (path: string): string[] => {
-    if (path === "") return [...entries.keys()];
-    const keys = entries.has(path) ? [path] : scopes.get(path);
-    if (keys === undefined) throw new Error(`tare: nothing is declared at "${path}"`);
+    const keys = entries.has(path) ? [path] : (scopes.get(path) ?? []);
+    if (keys.length === 0 && path !== "") throw new Error(`tare: nothing is declared at "${path}"`);
     return [...keys];
   };
   const entryOf = (target: Target): Entry => {
@@ -354,6 +357,15 @@ export const createTare = (): Tare => {
     return kept;
   };
 
+  /** The scopes holding the entry are read again; any other's last read still holds. */
+  const touch = ({ within }: Entry) => {
+    for (const scope of within)
+      for (const reads of [scopeReads.value, scopeReads.mode]) {
+        const last = reads.get(scope);
+        if (last) last.stale = true;
+      }
+  };
+
   // ── Changing what is kept ──────────────────────────────────────────────────────────────
   const run = (entry: Entry): Runner => {
     const mode = MODES[modeOf(entry)];
@@ -370,6 +382,7 @@ export const createTare = (): Tare => {
     entry.kept = kept;
     const value = withDeviation(entry.setting.default, kept.value);
     if (!equal(value, entry.value)) entry.value = value;
+    touch(entry);
     if (modeOf(entry) !== previous.mode) {
       entry.runner.cancel();
       entry.runner = run(entry);
@@ -474,6 +487,7 @@ export const createTare = (): Tare => {
       if (started && !equal(existing.kept, keptBefore)) persist(existing);
       const value = withDeviation(declared.default, existing.kept.value);
       if (!equal(value, existing.value)) existing.value = value;
+      touch(existing);
       if (modeOf(existing) !== previous.mode) {
         existing.runner.cancel();
         existing.runner = run(existing);
@@ -481,12 +495,13 @@ export const createTare = (): Tare => {
       emit(existing, previous, "declare");
       return declared;
     }
-    const around = scopesOf(key);
-    const other = scopes.get(key)?.[0] ?? around.find((scope) => entries.has(scope));
+    const within = scopesOf(key);
+    const other = scopes.get(key)?.[0] ?? within.find((scope) => entries.has(scope));
     if (other !== undefined)
       throw new Error(`tare: "${key}" and "${other}" can't both be keys: one would hold the other`);
     const entry: Entry = {
       key,
+      within,
       setting: declared,
       options,
       kept: {},
@@ -502,11 +517,12 @@ export const createTare = (): Tare => {
     };
     entry.runner = run(entry);
     entries.set(key, entry);
-    for (const scope of around) {
+    for (const scope of within) {
       const keys = scopes.get(scope);
       if (keys) keys.push(key);
       else scopes.set(scope, [key]);
     }
+    touch(entry);
     if (started) {
       if (pruned.has(key))
         devWarn(`"${key}" was declared after start, when prune had deleted what was kept for it`);
@@ -576,22 +592,24 @@ export const createTare = (): Tare => {
   // ── Reading ────────────────────────────────────────────────────────────────────────────
   /** A scope's values or modes, the same object while none of them changes (for React). */
   const readScope = (path: string, of: "value" | "mode"): Readonly<Record<string, unknown>> => {
+    const last = scopeReads[of].get(path);
+    if (last && !last.stale) return last.values;
     const keys = keysIn(path);
     const read = (key: string) => {
       const entry = entries.get(key)!;
       return of === "value" ? entry.value : modeOf(entry);
     };
-    const id = `${of}:${path}`;
-    const cached = scopeReads.get(id);
     if (
-      cached &&
-      Object.keys(cached).length === keys.length &&
-      keys.every((key) => Object.hasOwn(cached, key) && cached[key] === read(key))
-    )
-      return cached;
-    const fresh = Object.fromEntries(keys.map((key) => [key, read(key)]));
-    scopeReads.set(id, fresh);
-    return fresh;
+      last &&
+      Object.keys(last.values).length === keys.length &&
+      keys.every((key) => Object.hasOwn(last.values, key) && last.values[key] === read(key))
+    ) {
+      last.stale = false;
+      return last.values;
+    }
+    const values = Object.fromEntries(keys.map((key) => [key, read(key)]));
+    scopeReads[of].set(path, { stale: false, values });
+    return values;
   };
 
   const lastOf = (keys: readonly string[], of: (entry: Entry) => number | undefined) =>

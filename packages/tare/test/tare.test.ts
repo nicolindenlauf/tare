@@ -118,10 +118,22 @@ describe("reading and writing", () => {
     const { tare, theme } = setup();
     tare.start({ storage: null });
     const first = tare.read("weapons");
+    const all = tare.read("");
     tare.write(theme, "light");
     expect(tare.read("weapons")).toBe(first);
+    expect(tare.read("")).not.toBe(all);
     tare.write("weapons/market/sort", (sort: object) => ({ ...sort, desc: true }));
     expect(tare.read("weapons")).not.toBe(first);
+  });
+
+  it("gives a scope what was declared since it was read: a key, another default", () => {
+    const { tare } = setup();
+    tare.start({ storage: null });
+    tare.read("weapons/market");
+    tare.setting("weapons/market/page", { default: 1 });
+    expect(tare.read("weapons/market")).toMatchObject({ "weapons/market/page": 1 });
+    tare.setting("weapons/market/page", { default: 2 });
+    expect(tare.read("weapons/market")).toMatchObject({ "weapons/market/page": 2 });
   });
 
   it("keeps only the deviation: changed fields of objects, lists whole", () => {
