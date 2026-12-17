@@ -5,10 +5,10 @@ import type { ModeName } from "./modes.ts";
 import { tare, type Setting, type Tare, type Target } from "./tare.ts";
 
 export interface Hooks {
-  /** `read` that renders again on change. */
+  /** `read` that renders again when a value inside the path changes: read what is shown, no wider. */
   useRead<T>(setting: Setting<T>): T;
   useRead(path: string): unknown;
-  /** `readMode` that renders again on change. */
+  /** `readMode` that renders again when a mode inside the path changes. */
   useReadMode(setting: Setting<unknown>): ModeName;
   useReadMode(path: string): ModeName | Readonly<Record<string, ModeName>>;
   /** `canUndo` that renders again when it changes. */

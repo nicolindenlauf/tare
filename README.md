@@ -103,8 +103,72 @@ at throws.
 | `subscribe(path, listener)`                      | Hears every value or mode change inside the path (see below). Returns the unsubscribe.                                                           |
 | `subscribeUndo(path, listener)`                  | Hears when what `undo` or `redo` would do inside the path changes, even where no value did. Returns the unsubscribe.                             |
 | `stop()`                                         | Commits what waits and lets go of storage, other tabs and the page; `start` may follow.                                                          |
-| `useRead(path)`, `useReadMode(path)`             | From `tare/react`: `read` and `readMode` that render again on change. `createHooks(registry)` makes them for a registry of `createTare()`.       |
+| `useRead(path)`, `useReadMode(path)`             | From `tare/react`: render again when a value (a mode) inside the path changes. `createHooks(registry)` makes them for one of `createTare()`.     |
 | `useCanUndo(path)`, `useCanRedo(path)`           | The same for `canUndo` and `canRedo`.                                                                                                            |
+
+## Read what you show
+
+Read each setting where it is shown, and no more than is shown. `useRead` renders again whenever a
+value inside its path changes: of a key, that one; of a scope, any in it.
+
+```tsx
+// Renders again when the sort changes.
+const Sort = () => <SortButton sort={useRead(SORT)} />;
+
+// Not like this: renders again with every setting of the weapons, the zoom too.
+const Sort = () => {
+  const weapons = useRead("weapons") as Record<string, unknown>;
+  return <SortButton sort={weapons["weapons/market/sort"]} />;
+};
+```
+
+Read with `useRead` at the top and handed down, or in every component to pick one value from, a wide
+scope draws the whole page again with every value written. Use it on one only where all of it is
+shown. That goes for the hook alone: `reset`, `undo`, `export`, `subscribe`, and `tare.read` in a
+handler, are as good on a wide scope as on a key.
+
+| For                                                   | Use                                                            |
+| ----------------------------------------------------- | -------------------------------------------------------------- |
+| a value                                               | `useRead(SORT)`                                                |
+| settings shown together                               | `useRead("weapons/market")`, the narrowest scope holding them  |
+| a value needed on a click, not on the page            | `tare.read(SORT)` in the handler: nothing renders again for it |
+| whether there is something to undo or redo            | `useCanUndo("weapons")`, `useCanRedo("weapons")`               |
+| something worked out from settings (does any deviate) | `useSyncExternalStore`, with `subscribe` and what to show      |
+| something that takes work to make from them           | the same, made once and kept until one of them changes         |
+
+A component showing what it works out renders again only when that comes out different:
+
+```tsx
+const onWeaponsChange = (onChange: () => void) => tare.subscribe("weapons", onChange);
+const deviates = () => Object.keys(tare.export("weapons").settings).length > 0;
+
+const Reset = () => {
+  const changed = useSyncExternalStore(onWeaponsChange, deviates);
+  return (
+    <button disabled={!changed} onClick={() => tare.reset("weapons")}>
+      Reset
+    </button>
+  );
+};
+```
+
+What takes work to make, or has to be one object (settings handed to a library, an index over a
+scope), is kept outside React, and dropped when a setting in it changes, by one subscription that
+lives as long as the page:
+
+```ts
+let columns: Columns | undefined;
+tare.subscribe("weapons/market", () => {
+  columns = undefined;
+});
+const columnsNow = () => (columns ??= makeColumns(tare.read("weapons/market")));
+
+const onMarketChange = (onChange: () => void) => tare.subscribe("weapons/market", onChange);
+export const useColumns = () => useSyncExternalStore(onMarketChange, columnsNow);
+```
+
+With many settings, the change says which one it was (`change.key`), so only what that one is part
+of has to be made again.
 
 ## Changes
 
