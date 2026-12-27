@@ -12,6 +12,9 @@ pnpm add @nico.lindenlauf/tare
 
 React is optional (18 or 19), for `@nico.lindenlauf/tare/react`.
 
+What changed between versions, and what to do about it, is in the
+[changelog](https://github.com/nicolindenlauf/tare/blob/master/CHANGELOG.md).
+
 ## Why
 
 Apps usually keep user settings as one object in localStorage, every value written whole. Two

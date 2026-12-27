@@ -1,6 +1,6 @@
 {
   "name": "@nico.lindenlauf/tare",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Settings kept as their deviation from a default, in memory and localStorage, by key or scope, with write modes, scoped undo and tab sync.",
   "keywords": [
     "defaults",
