@@ -38,7 +38,7 @@ tare runs in the browser only, for now (see [Roadmap](#roadmap)).
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | key, setting       | One value with a default, declared once: `"theme"`, `"weapons/market/sort"`.                                                                                                             |
 | scope, path        | The keys under a path: `"weapons"` holds `"weapons/market/sort"`, `""` holds everything.                                                                                                 |
-| kept, deviation    | What differs from the default: the only thing stored, exported and synced.                                                                                                               |
+| kept, deviation    | A value other than the default, whole: the only thing stored, exported and synced.                                                                                                       |
 | mode               | How writes commit: at once (manual), once they rest (debounce), or at a steady rate (throttle).                                                                                          |
 | commit             | A written value reaching memory, listeners and storage, together.                                                                                                                        |
 | `write` vs `drive` | `write` is for the user or the app (manual, debounce), `drive` for an outside source like a simulation (throttle). A mode takes one; the other changes nothing and warns in development. |
@@ -207,16 +207,15 @@ is one more entry there.
 ## Kept
 
 Each key is stored as `tare:<namespace>:<key>` → `{ value?, mode? }`, only what deviates from the
-declaration: of an object only the fields that differ (deeply), lists whole. Equal to the
-declaration, the key is removed. One limit follows: a field the default has, removed from the value,
-comes back from the default.
+declaration. A value is kept whole, as it was written: an object with one field changed no longer
+follows its default in the others. What should be kept, follow its default or be reset on its own is
+a key of its own. Equal to the declaration, the key is removed.
 
-What storage or an import holds is checked against the default's shape: an object, a list or a
-single value has to stay one (null fits anywhere), field by field for objects. What doesn't fit is
-dropped, with a warning in development. Fields the default doesn't have stay, so a `{}` default
-works as a map. A single value isn't checked further, so a key whose type changes (a boolean
-becoming a string) needs a new name until migrations come, and a type mixing kinds
-(`string[] | "all"`) should default to `null`.
+What storage or an import holds has to be the default's kind: an object, a list or a single value
+(null is any). Another is dropped, with a warning in development. It isn't checked further, so a key
+whose type changes (a boolean becoming a string, an object getting a field that has to be there)
+needs a new name until migrations come, and a type mixing kinds (`string[] | "all"`) should default
+to `null`.
 
 Declaring a key again (a hot reload) takes the new default and options and keeps what is kept.
 
@@ -256,8 +255,8 @@ copies this README and the LICENSE in.
 ## Roadmap
 
 - **Validation and migration per setting.** A `validate` (any Standard Schema: zod, valibot, …) to
-  check what storage and imports hold beyond its shape, and a `version` with `migrate` to carry what
-  is kept across a change of type, dropping fields the default no longer has.
+  check what storage and imports hold beyond its kind, and a `version` with `migrate` to carry what
+  is kept across a change of type.
 - **Server rendering.** On a server tare gives the defaults, while the client's first render already
   reads what is kept, so hydration doesn't match. The fix: a server snapshot of the defaults, and
   what is kept after hydration.

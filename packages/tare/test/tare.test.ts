@@ -70,8 +70,12 @@ describe("declaring", () => {
     const { tare, sort } = setup();
     tare.start({ storage: null });
     tare.write(sort, { ...sort.default, desc: true });
-    tare.setting("weapons/market/sort", { default: { by: "price", desc: false, columns: [] } });
-    expect(tare.read("weapons/market/sort")).toEqual({ by: "price", desc: true, columns: [] });
+    const next = tare.setting("weapons/market/sort", {
+      default: { by: "price", desc: false, columns: [] },
+    });
+    expect(tare.read(next)).toEqual({ ...sort.default, desc: true });
+    tare.reset(next);
+    expect(tare.read(next)).toBe(next.default);
   });
 
   it("starts once, until it stops", () => {
@@ -136,16 +140,43 @@ describe("reading and writing", () => {
     expect(tare.read("weapons/market")).toMatchObject({ "weapons/market/page": 2 });
   });
 
-  it("keeps only the deviation: changed fields of objects, lists whole", () => {
+  it("keeps a value whole, and none equal to the default", () => {
     const { tare, sort, storage, stored, map } = setup();
     tare.start({ namespace: "app", storage });
-    tare.write(sort, { by: "name", desc: true, columns: ["name", "price"] });
-    expect(stored(sort.key)).toEqual({ value: { desc: true } });
-    tare.write(sort, { by: "name", desc: true, columns: ["price"] });
-    expect(stored(sort.key)).toEqual({ value: { desc: true, columns: ["price"] } });
+    const desc = { by: "name", desc: true, columns: ["name", "price"] };
+    tare.write(sort, desc);
+    expect(stored(sort.key)).toEqual({ value: desc });
     tare.write(sort, { by: "name", desc: false, columns: ["name", "price"] });
     expect(map.size).toBe(0);
     expect(tare.read(sort)).toBe(sort.default);
+  });
+
+  it("gives back what was written, without the default's fields it hasn't, also once loaded", () => {
+    type Filter = { field: string; inner?: { min?: number; max?: number } | string };
+    const { storage } = memory();
+    const open = () => {
+      const tare = createTare();
+      const filter = tare.setting<Filter | null>("filter", {
+        default: { field: "total", inner: { min: 20 } },
+      });
+      tare.start({ namespace: "app", storage });
+      return { tare, filter };
+    };
+    for (const value of [
+      { field: "total" },
+      { field: "total", inner: { max: 90 } },
+      { field: "market" },
+      { field: "rarity", inner: "rare" },
+      null,
+    ]) {
+      const { tare, filter } = open();
+      tare.write(filter, value);
+      expect(tare.read(filter)).toEqual(value);
+      tare.stop();
+      const again = open();
+      expect(again.tare.read(again.filter)).toEqual(value);
+      again.tare.stop();
+    }
   });
 
   it("builds an updater on the value written last, even one still waiting", () => {
@@ -169,9 +200,10 @@ describe("reading and writing", () => {
 
 describe("storage", () => {
   it("loads what is kept, cleans what doesn't fit, leaves what nothing declares", () => {
+    const kept = { by: "price", desc: true, columns: ["price"] };
     const { tare, theme, sort, storage, stored, map } = setup({
       "tare:app:theme": { value: "light" },
-      "tare:app:weapons/market/sort": { value: { desc: true }, mode: "debounce" },
+      "tare:app:weapons/market/sort": { value: kept, mode: "debounce" },
       "tare:app:gone": { value: 1 },
       "tare:app:weapons/market/search": "not json",
       "tare:app:weapons/viewer/zoom": { value: 1, mode: "throttle" },
@@ -179,7 +211,7 @@ describe("storage", () => {
     });
     tare.start({ namespace: "app", storage });
     expect(tare.read(theme)).toBe("light");
-    expect(tare.read(sort)).toEqual({ ...sort.default, desc: true });
+    expect(tare.read(sort)).toEqual(kept);
     expect(tare.readMode(sort)).toBe("debounce");
     expect(map.has("tare:app:weapons/market/search")).toBe(false);
     // Equal to its declaration: nothing to keep.
@@ -230,26 +262,26 @@ describe("storage", () => {
       expect(() => createTare().start(config as never)).toThrow(/namespace/);
   });
 
-  it("drops what doesn't fit the default's shape, field by field, warning once", () => {
+  it("drops what isn't the default's kind, warning once", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const store = memory({
       "tare:app:zoom": { value: 2 }, // a number, kept before the default became an object
-      "tare:app:sort": { value: { by: ["name"], desc: true } }, // a list where a string was
-      "tare:app:weights": { value: { axe: 2 } }, // a map's keys: kept
-      "tare:app:selected": { value: "axe" }, // null fits anything
+      "tare:app:columns": { value: { name: true } }, // an object where a list is
+      "tare:app:weights": { value: { axe: 2 } }, // a map
+      "tare:app:selected": { value: "axe" }, // null is any kind
     });
     const tare = createTare();
     const zoom = tare.setting("zoom", { default: { level: 1, center: [0, 0] } });
-    const sort = tare.setting("sort", { default: { by: "name", desc: false } });
+    const columns = tare.setting("columns", { default: ["name"] });
     const weights = tare.setting<Record<string, number>>("weights", { default: {} });
     const selected = tare.setting<string | null>("selected", { default: null });
     tare.start({ namespace: "app", storage: store.storage });
     expect(tare.read(zoom)).toBe(zoom.default);
-    expect(tare.read(sort)).toEqual({ by: "name", desc: true });
+    expect(tare.read(columns)).toBe(columns.default);
     expect(tare.read(weights)).toEqual({ axe: 2 });
     expect(tare.read(selected)).toBe("axe");
     expect(store.stored("zoom")).toBeUndefined();
-    expect(store.stored("sort")).toEqual({ value: { desc: true } });
+    expect(store.stored("columns")).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(2);
     // An import goes through the same check.
     tare.import({ path: "zoom", settings: { zoom: { value: "far" } } });
@@ -426,7 +458,9 @@ describe("reset, export and import", () => {
     tare.writeMode(sort, "debounce");
     expect(tare.export("weapons")).toEqual({
       path: "weapons",
-      settings: { "weapons/market/sort": { value: { by: "price" }, mode: "debounce" } },
+      settings: {
+        "weapons/market/sort": { value: { ...sort.default, by: "price" }, mode: "debounce" },
+      },
     });
     expect(tare.export(theme)).toEqual({ path: "theme", settings: { theme: { value: "light" } } });
     expect(() => tare.export("nothing")).toThrow(/declared/);
@@ -442,7 +476,7 @@ describe("reset, export and import", () => {
       JSON.stringify({
         path: "weapons/market",
         settings: {
-          "weapons/market/sort": { value: { desc: true }, mode: "nope" },
+          "weapons/market/sort": { value: { ...sort.default, desc: true }, mode: "nope" },
           "weapons/market/gone": { value: 1 },
           theme: { value: "outside" },
         },
@@ -466,10 +500,11 @@ describe("reset, export and import", () => {
     tare.start({ storage: null, replace: false });
     tare.write(search, "stays");
     vi.runAllTimers();
-    const data = { path: "weapons", settings: { "weapons/market/sort": { value: { by: "x" } } } };
+    const value = { ...sort.default, by: "x" };
+    const data = { path: "weapons", settings: { "weapons/market/sort": { value } } };
     tare.import(data);
     expect(tare.read(search)).toBe("stays");
-    expect(tare.read(sort)).toEqual({ ...sort.default, by: "x" });
+    expect(tare.read(sort)).toEqual(value);
     tare.import(data, { replace: true });
     expect(tare.read(search)).toBe("");
   });
@@ -624,7 +659,7 @@ describe("subscribe", () => {
         value: desc,
         mode: "manual",
         previous: { value: sort.default, mode: "manual" },
-        kept: { value: { desc: true } },
+        kept: { value: desc },
         cause: "write",
       },
       {
@@ -632,7 +667,7 @@ describe("subscribe", () => {
         value: desc,
         mode: "debounce",
         previous: { value: desc, mode: "manual" },
-        kept: { value: { desc: true }, mode: "debounce" },
+        kept: { value: desc, mode: "debounce" },
         cause: "mode",
       },
     ]);

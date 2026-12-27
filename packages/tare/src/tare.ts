@@ -3,7 +3,7 @@
  * "weapons/market/sort") and a default. Only what deviates from the declaration is kept, in
  * memory and in storage. Everything below takes a key or a scope path; "" is everything.
  */
-import { deviationOf, equal, fitting, isRecord, withDeviation, type Json } from "./json.ts";
+import { equal, isRecord, sameKind, type Json } from "./json.ts";
 import {
   isModeName,
   MODE_DEFAULTS,
@@ -28,7 +28,7 @@ export interface SettingOptions<T> extends ModeOptions {
   readonly undo?: number;
 }
 
-/** What is kept of a key: only what deviates from its declaration. */
+/** What is kept of a key: only what deviates from its declaration, a value whole. */
 export interface Kept {
   readonly value?: Json;
   readonly mode?: ModeName;
@@ -227,6 +227,14 @@ const withField = (kept: Kept, field: keyof Kept, value: unknown): Kept => {
 
 const isEmpty = (kept: Kept) => Object.keys(kept).length === 0;
 
+/** `kept` with `value`, whole; without one where it equals the default. */
+const withValue = (kept: Kept, value: unknown, { setting }: Entry): Kept =>
+  withField(kept, "value", equal(value, setting.default) ? undefined : value);
+
+/** The value kept, or the default where none is. */
+const valueOf = ({ kept, setting }: Entry): unknown =>
+  kept.value === undefined ? setting.default : kept.value;
+
 /** localStorage with other tabs' writes; undefined where there is none or it is blocked. */
 const browserStorage = (): SyncStorage | undefined => {
   let local: Storage;
@@ -367,18 +375,14 @@ export const createTare = (): Tare => {
     }
   };
 
-  /** What a stored or imported deviation keeps; undefined where it isn't one at all. Of its value,
-   * only what fits the default's shape. */
+  /** What a stored or imported deviation keeps; undefined where it isn't one at all. Its value only
+   * where it is the default's kind. */
   const normalize = (entry: Entry, raw: unknown): Kept | undefined => {
     if (!isRecord(raw)) return undefined;
-    const fallback = entry.setting.default;
     let kept: Kept = {};
     if (raw.value !== undefined) {
-      const fit = fitting(raw.value, fallback);
-      if (!equal(fit, raw.value))
-        devWarn(`"${entry.key}": dropped what was kept that doesn't fit its default`, raw.value);
-      if (fit !== undefined)
-        kept = withField(kept, "value", deviationOf(withDeviation(fallback, fit), fallback));
+      if (sameKind(raw.value, entry.setting.default)) kept = withValue(kept, raw.value, entry);
+      else devWarn(`"${entry.key}": dropped what was kept, not its default's kind`, raw.value);
     }
     if (isModeName(raw.mode) && raw.mode !== declaredMode(entry))
       kept = withField(kept, "mode", raw.mode);
@@ -408,7 +412,7 @@ export const createTare = (): Tare => {
     if (equal(kept, entry.kept)) return;
     const previous = stateOf(entry);
     entry.kept = kept;
-    const value = withDeviation(entry.setting.default, kept.value);
+    const value = valueOf(entry);
     if (!equal(value, entry.value)) entry.value = value;
     touch(entry);
     if (modeOf(entry) !== previous.mode) {
@@ -436,7 +440,7 @@ export const createTare = (): Tare => {
 
   /** A mode's commit of a written or driven value. */
   const commit = (entry: Entry, value: unknown, undoable: boolean, cause: Cause) => {
-    const kept = withField(entry.kept, "value", deviationOf(value, entry.setting.default));
+    const kept = withValue(entry.kept, value, entry);
     if (equal(kept, entry.kept)) return;
     if (undoable) record(entry, entry.kept, kept);
     apply(entry, kept, cause);
@@ -515,7 +519,7 @@ export const createTare = (): Tare => {
       existing.options = options;
       existing.kept = normalize(existing, existing.kept) ?? {};
       if (started && !equal(existing.kept, keptBefore)) persist(existing);
-      const value = withDeviation(declared.default, existing.kept.value);
+      const value = valueOf(existing);
       if (!equal(value, existing.value)) existing.value = value;
       touch(existing);
       if (modeOf(existing) !== previous.mode) {
